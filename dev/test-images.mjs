@@ -120,6 +120,39 @@ ok(r.json && r.json.images.every((i) => !('data' in i)), 'danh sách không kèm
 const row = db.raw.prepare('SELECT caption FROM images WHERE id = ?').get(jpegId);
 ok(row && !row.caption.includes('<') && row.caption.startsWith('Bình minh'), 'chú thích đã được làm sạch', row && row.caption);
 
+console.log('3c. Sửa chú thích');
+const jsonBody = (caption) => JSON.stringify({ caption });
+r = await call('PATCH', `/api/images/${jpegId}`, { body: jsonBody('Chú thích mới'), type: 'application/json' });
+ok(r.status === 401, 'sửa chú thích khi chưa đăng nhập bị từ chối', r.status);
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: memberCookie, body: jsonBody('Chú thích mới'), type: 'application/json' });
+ok(r.status === 403, 'thành viên thường không sửa được chú thích', r.status);
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: adminCookie, body: jsonBody('Chú thích mới'), type: 'application/json', origin: 'https://evil.example' });
+ok(r.status === 403, 'CSRF: sửa chú thích với sai Origin bị chặn', r.status);
+const orderBefore = db.raw.prepare('SELECT id FROM images ORDER BY id DESC').all().map((x) => x.id);
+const before = db.raw.prepare('SELECT post_id, mime, size, data FROM images WHERE id = ?').get(jpegId);
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: adminCookie, body: jsonBody('  Ngắm vịnh <b>chiều</b>  '), type: 'application/json' });
+ok(r.status === 200 && r.json && r.json.ok && r.json.id === jpegId, 'chủ trang sửa được chú thích', r.status);
+ok(r.json && r.json.caption === 'Ngắm vịnh bchiều/b', 'chú thích mới được làm sạch như lúc tải lên', r.json && r.json.caption);
+const after = db.raw.prepare('SELECT id, post_id, mime, size, data, caption FROM images WHERE id = ?').get(jpegId);
+ok(after && after.caption === 'Ngắm vịnh bchiều/b', 'chú thích mới được lưu vào cơ sở dữ liệu', after && after.caption);
+const sameBytes = (a, b) => { const x = new Uint8Array(a), y = new Uint8Array(b); return x.length === y.length && x.every((v, i) => v === y[i]); };
+ok(after && after.post_id === before.post_id && after.mime === before.mime && after.size === before.size && sameBytes(after.data, before.data),
+  'sửa chú thích không đổi dữ liệu ảnh hay bài gắn với ảnh');
+r = await call('GET', '/api/images', { cookie: adminCookie });
+ok(r.status === 200 && r.json.images.map((i) => i.id).join() === orderBefore.join(), 'sửa chú thích không làm đổi thứ tự ảnh trong thư viện', r.json && r.json.images.map((i) => i.id));
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: adminCookie, body: jsonBody('x'.repeat(260)), type: 'application/json' });
+ok(r.status === 200 && r.json && r.json.caption.length === 200, 'chú thích dài bị cắt còn 200 ký tự', r.json && r.json.caption && r.json.caption.length);
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: adminCookie, body: jsonBody(''), type: 'application/json' });
+ok(r.status === 200 && r.json && r.json.caption === '', 'được để trống chú thích', r.status);
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: adminCookie, body: JSON.stringify({ caption: 123 }), type: 'application/json' });
+ok(r.status === 400, 'chú thích không phải chuỗi bị từ chối', r.status);
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: adminCookie, body: 'caption=abc', type: 'application/x-www-form-urlencoded' });
+ok(r.status === 400, 'dữ liệu không phải JSON bị từ chối', r.status);
+r = await call('PATCH', '/api/images/999999', { cookie: adminCookie, body: jsonBody('abc'), type: 'application/json' });
+ok(r.status === 404, 'sửa chú thích ảnh không tồn tại trả về 404', r.status);
+r = await call('PATCH', '/api/images/abc', { cookie: adminCookie, body: jsonBody('abc'), type: 'application/json' });
+ok(r.status === 404, 'mã ảnh sai định dạng trả về 404', r.status);
+
 console.log('3b. Chuyển đổi dạng dữ liệu BLOB');
 const { toBytes } = await import('../functions/api/images/[id].js');
 ok(toBytes(new Uint8Array([1, 2]).buffer) instanceof Uint8Array, 'ArrayBuffer đổi được về Uint8Array');

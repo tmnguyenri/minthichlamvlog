@@ -1,10 +1,11 @@
-// Xem và xóa một ảnh. Xem công khai khi ảnh gắn với một bài đã đăng, HOẶC đang được một thiết lập
+// Xem, sửa chú thích và xóa một ảnh. Xem công khai khi ảnh gắn với một bài đã đăng, HOẶC đang được một thiết lập
 // dùng (vd. ảnh ở đầu trang chủ hay ảnh chân dung ở trang giới thiệu — các ảnh này không gắn bài
 // nào nên không có post_status). Ảnh của bài còn là nháp, chưa gắn vào bài nào và chưa dùng ở đâu
 // công khai (mới tải lên, đang soạn) chỉ chủ trang xem được, để không lộ ảnh trước khi đăng.
-// Xóa chỉ dành cho chủ trang.
+// Sửa chú thích và xóa chỉ dành cho chủ trang.
 import { requireAdmin } from '../../_lib/auth.js';
-import { fail } from '../../_lib/http.js';
+import { badRequest, fail, json, readJson } from '../../_lib/http.js';
+import { cleanCaption } from './index.js';
 import { IMAGE_SETTING_KEYS } from '../../_lib/settings.js';
 
 const notFound = () => fail(404, 'not_found', 'Không tìm thấy ảnh.', 'Image not found.');
@@ -50,6 +51,21 @@ export async function onRequestGet({ params, env, data }) {
       'x-content-type-options': 'nosniff',
     },
   });
+}
+
+// Sửa chú thích ảnh. Chỉ đổi đúng cột caption: dữ liệu ảnh, thứ tự ảnh và bài gắn với ảnh giữ nguyên.
+// Chữ thay thế (alt) khi ảnh nằm trong bài viết vẫn lấy từ nội dung bài, không đổi theo chú thích.
+export async function onRequestPatch({ request, params, env, data }) {
+  const denied = requireAdmin(data);
+  if (denied) return denied;
+  const id = idOf(params);
+  if (!id) return notFound();
+  const body = await readJson(request, 4000);
+  if (!body || typeof body.caption !== 'string') return badRequest();
+  const caption = cleanCaption(body.caption);
+  const res = await env.DB.prepare('UPDATE images SET caption = ? WHERE id = ?').bind(caption, id).run();
+  if (!res.meta.changes) return notFound();
+  return json({ ok: true, id, caption });
 }
 
 export async function onRequestDelete({ params, env, data }) {

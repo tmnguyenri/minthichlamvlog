@@ -3,7 +3,14 @@ import { requireAdmin, now } from '../../_lib/auth.js';
 import { fail, json } from '../../_lib/http.js';
 
 export const MAX_BYTES = 400 * 1024;
-const CAPTION_MAX = 200;
+export const CAPTION_MAX = 200;
+
+// Chú thích ảnh: chuẩn hóa Unicode, bỏ ký tự điều khiển và dấu < >, cắt còn tối đa 200 ký tự.
+// Dùng chung cho lúc tải ảnh lên và lúc sửa chú thích (xem [id].js).
+export function cleanCaption(raw) {
+  // eslint-disable-next-line no-control-regex
+  return String(raw ?? '').normalize('NFC').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, CAPTION_MAX);
+}
 
 // Nhận diện định dạng theo chữ ký tệp, không tin vào Content-Type do người gửi khai.
 export function sniffImage(bytes) {
@@ -47,9 +54,7 @@ export async function onRequestPost({ request, env, data }) {
   }
 
   const query = new URL(request.url).searchParams;
-  let caption = query.get('caption') || '';
-  // eslint-disable-next-line no-control-regex
-  caption = caption.normalize('NFC').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, CAPTION_MAX);
+  const caption = cleanCaption(query.get('caption'));
 
   let postId = null;
   const rawPost = query.get('post_id');
