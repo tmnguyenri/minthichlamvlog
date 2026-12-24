@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS images (
   size       INTEGER NOT NULL,
   data       BLOB NOT NULL,
   caption    TEXT NOT NULL DEFAULT '',
+  caption_en TEXT NOT NULL DEFAULT '',               -- chú thích tiếng Anh (alt của dải ảnh cuối bài ở bản EN; bảng cũ tự thêm cột này, xem functions/_lib/schema.js)
   author_id  INTEGER NOT NULL REFERENCES users(id),
   created_at INTEGER NOT NULL
 );

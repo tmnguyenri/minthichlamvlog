@@ -6,6 +6,7 @@
 const COLUMNS = [
   { table: 'posts', column: 'city', ddl: "ALTER TABLE posts ADD COLUMN city TEXT NOT NULL DEFAULT ''" },
   { table: 'users', column: 'last_seen_at', ddl: 'ALTER TABLE users ADD COLUMN last_seen_at INTEGER' },
+  { table: 'images', column: 'caption_en', ddl: "ALTER TABLE images ADD COLUMN caption_en TEXT NOT NULL DEFAULT ''" },
 ];
 
 // Bảng được thêm sau khi trang đã chạy thật (chưa có trong lần cài đầu của một số trang đang chạy):

@@ -54,7 +54,7 @@ r = await call('POST', '/api/images', { cookie: adminCookie, body: JPEG, type: '
 ok(r.status === 403, 'CSRF: sai Origin bị chặn', r.status);
 
 console.log('2. Tải lên');
-r = await call('POST', '/api/images?caption=' + encodeURIComponent('  Bình minh <script>x</script> ở Hạ Long  '), { cookie: adminCookie, body: JPEG, type: 'image/jpeg' });
+r = await call('POST', '/api/images?caption=' + encodeURIComponent('  Bình minh <script>x</script> ở Hạ Long  ') + '&caption_en=' + encodeURIComponent('  Sunrise <b>over</b> Ha Long  '), { cookie: adminCookie, body: JPEG, type: 'image/jpeg' });
 ok(r.status === 201 && r.json && r.json.id, 'tải JPEG thành công', r.status);
 const jpegId = r.json && r.json.id;
 r = await call('POST', '/api/images', { cookie: adminCookie, body: PNG, type: 'image/jpeg' });
@@ -117,8 +117,9 @@ ok(r.status === 404, 'bỏ khỏi thiết lập trang giới thiệu thì ảnh 
 r = await call('GET', '/api/images', { cookie: adminCookie });
 ok(r.status === 200 && r.json.images.length === 3, 'chủ trang thấy danh sách 3 ảnh', JSON.stringify(r.json));
 ok(r.json && r.json.images.every((i) => !('data' in i)), 'danh sách không kèm dữ liệu ảnh');
-const row = db.raw.prepare('SELECT caption FROM images WHERE id = ?').get(jpegId);
+const row = db.raw.prepare('SELECT caption, caption_en FROM images WHERE id = ?').get(jpegId);
 ok(row && !row.caption.includes('<') && row.caption.startsWith('Bình minh'), 'chú thích đã được làm sạch', row && row.caption);
+ok(row && row.caption_en === 'Sunrise bover/b Ha Long', 'chú thích tiếng Anh khi tải lên cũng được làm sạch và lưu', row && row.caption_en);
 
 console.log('3b. Sửa chú thích');
 const jsonBody = (caption) => JSON.stringify({ caption });
@@ -152,6 +153,20 @@ r = await call('PATCH', '/api/images/999999', { cookie: adminCookie, body: jsonB
 ok(r.status === 404, 'sửa chú thích ảnh không tồn tại trả về 404', r.status);
 r = await call('PATCH', '/api/images/abc', { cookie: adminCookie, body: jsonBody('abc'), type: 'application/json' });
 ok(r.status === 404, 'mã ảnh sai định dạng trả về 404', r.status);
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: adminCookie, body: JSON.stringify({ caption: 'Chú thích Việt', caption_en: '  English <b>caption</b>  ' }), type: 'application/json' });
+ok(r.status === 200 && r.json && r.json.caption === 'Chú thích Việt' && r.json.caption_en === 'English bcaption/b', 'sửa được cả chú thích tiếng Anh', r.status + ' ' + (r.json && r.json.caption_en));
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: adminCookie, body: JSON.stringify({ caption_en: 'Only English' }), type: 'application/json' });
+ok(r.status === 200 && r.json && r.json.caption === 'Chú thích Việt' && r.json.caption_en === 'Only English', 'sửa riêng chú thích tiếng Anh không đụng chú thích tiếng Việt', r.status + ' ' + JSON.stringify(r.json));
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: adminCookie, body: JSON.stringify({ caption: 'Chỉ tiếng Việt' }), type: 'application/json' });
+ok(r.status === 200 && r.json && r.json.caption === 'Chỉ tiếng Việt' && r.json.caption_en === 'Only English', 'sửa riêng chú thích tiếng Việt không đụng chú thích tiếng Anh', r.status);
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: adminCookie, body: JSON.stringify({ caption_en: 5 }), type: 'application/json' });
+ok(r.status === 400, 'chú thích tiếng Anh không phải chuỗi bị từ chối', r.status);
+r = await call('PATCH', `/api/images/${jpegId}`, { cookie: memberCookie, body: JSON.stringify({ caption_en: 'x' }), type: 'application/json' });
+ok(r.status === 403, 'thành viên thường không sửa được chú thích tiếng Anh', r.status);
+r = await call('PATCH', '/api/images/999999', { cookie: adminCookie, body: JSON.stringify({ caption_en: 'x' }), type: 'application/json' });
+ok(r.status === 404, 'sửa chú thích tiếng Anh của ảnh không tồn tại trả về 404', r.status);
+r = await call('GET', '/api/images', { cookie: adminCookie });
+ok(r.status === 200 && r.json.images.find((i) => i.id === jpegId).caption_en === 'Only English', 'danh sách ảnh trả kèm chú thích tiếng Anh', r.status);
 
 console.log('3c. Chuyển đổi dạng dữ liệu BLOB');
 const { toBytes } = await import('../functions/api/images/[id].js');
@@ -190,6 +205,7 @@ r = await call('POST', '/api/images?post_id=abc', { cookie: adminCookie, body: J
 ok(r.status === 400, 'post_id sai định dạng bị từ chối', r.status);
 r = await call('GET', `/api/posts/${withPhotos}`, { cookie: adminCookie });
 ok(r.status === 200 && r.json.images.length === 2 && r.json.images.every((i) => !('data' in i)), 'trang sửa bài trả về danh sách ảnh của bài', JSON.stringify(r.json && r.json.images));
+ok(r.status === 200 && r.json.images.every((i) => 'caption_en' in i && i.caption_en === ''), 'trang sửa bài trả kèm chú thích tiếng Anh của ảnh', JSON.stringify(r.json && r.json.images && r.json.images.map((i) => i.caption_en)));
 r = await call('GET', '/api/posts');
 const listed = r.json && r.json.posts.find((p) => p.slug === 'bai-co-anh');
 ok(listed && [photoA, photoB].includes(listed.image_id), 'danh sách bài trả về một ảnh ngẫu nhiên của bài', JSON.stringify(listed));
@@ -211,18 +227,20 @@ console.log('5b. Ảnh đã tải lên nhưng chưa chèn tay vào nội dung t�
 r = await call('GET', '/bai/bai-co-anh');
 ok(r.status === 200 && r.text.includes('post-gallery') && r.text.includes(`/api/images/${photoA}`) && r.text.includes(`/api/images/${photoB}`),
   'bài chưa chèn ảnh nào vào nội dung thì cả hai ảnh hiện ở dải ảnh cuối bài');
+ok(r.status === 200 && r.text.includes('alt="anh-1" width="400"') && !/alt="anh-1"[^>]*data-en-alt/.test(r.text), 'ảnh chưa có chú thích tiếng Anh thì dải ảnh không có data-en-alt (bản EN giữ alt tiếng Việt)');
 r = await call('GET', '/bai/bai-khong-anh');
 ok(r.status === 200 && !r.text.includes('post-gallery'), 'bài không có ảnh nào thì không có dải ảnh cuối bài');
 const withOneInserted = db.raw.prepare(`INSERT INTO posts (slug, title, title_en, excerpt, excerpt_en, body, body_en, country, trip_date, days, cover, video, status, author_id, created_at, updated_at, published_at)
   VALUES ('bai-mot-anh-da-chen', 'Bài một ảnh đã chèn', '', '', '', '', '', '', '', NULL, '', '', 'published', ?, ?, ?, ?)`).run(adminId, t0, t0, t0).lastInsertRowid;
 r = await call('POST', `/api/images?post_id=${withOneInserted}&caption=da-chen`, { cookie: adminCookie, body: JPEG, type: 'image/jpeg' });
 const photoInserted = r.json.id;
-r = await call('POST', `/api/images?post_id=${withOneInserted}&caption=chua-chen`, { cookie: adminCookie, body: PNG, type: 'image/png' });
+r = await call('POST', `/api/images?post_id=${withOneInserted}&caption=chua-chen&caption_en=` + encodeURIComponent('  Not inserted <i>yet</i>  '), { cookie: adminCookie, body: PNG, type: 'image/png' });
 const photoNotInserted = r.json.id;
 db.raw.prepare('UPDATE posts SET body = ? WHERE id = ?').run(`Đoạn mở bài.\n\n![da-chen](/api/images/${photoInserted})\n\nĐoạn kết.`, withOneInserted);
 r = await call('GET', '/bai/bai-mot-anh-da-chen');
 const galleryItem = (id) => `post-gallery__item" href="/api/images/${id}"`;
 ok(r.status === 200 && r.text.includes(galleryItem(photoNotInserted)), 'ảnh chưa chèn vẫn hiện ở dải ảnh cuối bài');
+ok(r.status === 200 && r.text.includes('alt="chua-chen" data-en-alt="Not inserted iyet/i" width="400"'), 'dải ảnh cuối bài có data-en-alt bằng chú thích tiếng Anh', /alt="chua-chen"[^>]*/.exec(r.text));
 ok(!r.text.includes(galleryItem(photoInserted)), 'ảnh đã chèn tay vào nội dung thì không lặp lại ở dải ảnh cuối bài');
 
 r = await call('GET', '/api/images', { cookie: adminCookie });

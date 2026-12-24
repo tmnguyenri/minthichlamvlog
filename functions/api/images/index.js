@@ -19,7 +19,7 @@ export async function onRequestGet({ env, data }) {
   const denied = requireAdmin(data);
   if (denied) return denied;
   const { results } = await env.DB.prepare(
-    `SELECT i.id, i.mime, i.size, i.caption, i.created_at, i.post_id, p.title AS post_title
+    `SELECT i.id, i.mime, i.size, i.caption, i.caption_en, i.created_at, i.post_id, p.title AS post_title
        FROM images i LEFT JOIN posts p ON p.id = i.post_id
       ORDER BY i.id DESC LIMIT 500`,
   ).all();
@@ -48,6 +48,7 @@ export async function onRequestPost({ request, env, data }) {
 
   const query = new URL(request.url).searchParams;
   const caption = cleanCaption(query.get('caption'));
+  const captionEn = cleanCaption(query.get('caption_en'));
 
   let postId = null;
   const rawPost = query.get('post_id');
@@ -59,8 +60,8 @@ export async function onRequestPost({ request, env, data }) {
   }
 
   const res = await env.DB.prepare(
-    'INSERT INTO images (post_id, mime, size, data, caption, author_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).bind(postId, mime, bytes.byteLength, bytes, caption, data.user.id, now()).run();
+    'INSERT INTO images (post_id, mime, size, data, caption, caption_en, author_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  ).bind(postId, mime, bytes.byteLength, bytes, caption, captionEn, data.user.id, now()).run();
 
   const id = res.meta.last_row_id;
   return json({ ok: true, id, url: `/api/images/${id}` }, 201);

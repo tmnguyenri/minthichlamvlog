@@ -53,19 +53,27 @@ export async function onRequestGet({ params, env, data }) {
   });
 }
 
-// Sửa chú thích ảnh. Chỉ đổi đúng cột caption: dữ liệu ảnh, thứ tự ảnh và bài gắn với ảnh giữ nguyên.
-// Chữ thay thế (alt) khi ảnh nằm trong bài viết vẫn lấy từ nội dung bài, không đổi theo chú thích.
+// Sửa chú thích ảnh (tiếng Việt, tiếng Anh hoặc cả hai). Chỉ đổi đúng cột caption/caption_en: dữ liệu ảnh,
+// thứ tự ảnh và bài gắn với ảnh giữ nguyên. Chữ thay thế (alt) khi ảnh nằm trong bài viết vẫn lấy từ nội dung
+// bài, không đổi theo chú thích; chú thích tiếng Anh chỉ dùng cho dải ảnh cuối bài ở bản EN (data-en-alt).
 export async function onRequestPatch({ request, params, env, data }) {
   const denied = requireAdmin(data);
   if (denied) return denied;
   const id = idOf(params);
   if (!id) return notFound();
   const body = await readJson(request, 4000);
-  if (!body || typeof body.caption !== 'string') return badRequest();
-  const caption = cleanCaption(body.caption);
-  const res = await env.DB.prepare('UPDATE images SET caption = ? WHERE id = ?').bind(caption, id).run();
+  if (!body) return badRequest();
+  if ('caption' in body && typeof body.caption !== 'string') return badRequest();
+  if ('caption_en' in body && typeof body.caption_en !== 'string') return badRequest();
+  const hasVi = 'caption' in body, hasEn = 'caption_en' in body;
+  if (!hasVi && !hasEn) return badRequest();
+  const sets = [], args = [];
+  if (hasVi) { sets.push('caption = ?'); args.push(cleanCaption(body.caption)); }
+  if (hasEn) { sets.push('caption_en = ?'); args.push(cleanCaption(body.caption_en)); }
+  const res = await env.DB.prepare(`UPDATE images SET ${sets.join(', ')} WHERE id = ?`).bind(...args, id).run();
   if (!res.meta.changes) return notFound();
-  return json({ ok: true, id, caption });
+  const row = await env.DB.prepare('SELECT id, caption, caption_en FROM images WHERE id = ?').bind(id).first();
+  return json({ ok: true, id, caption: row.caption, caption_en: row.caption_en });
 }
 
 export async function onRequestDelete({ params, env, data }) {

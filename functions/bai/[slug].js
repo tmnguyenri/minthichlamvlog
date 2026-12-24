@@ -52,7 +52,7 @@ export async function onRequestGet({ params, env, data }) {
   // Ảnh tải lên cho bài nhưng chưa được chèn tay vào nội dung (qua nút "Chèn vào nội dung" trong
   // /quan-ly) vẫn không nên biến mất — tự động gộp thành một dải ảnh ở cuối bài, để người đọc xem
   // được hết ảnh của chuyến đi dù người viết không chèn từng tấm vào giữa bài.
-  const { results: photos } = await env.DB.prepare('SELECT id, caption FROM images WHERE post_id = ? ORDER BY id').bind(post.id).all();
+  const { results: photos } = await env.DB.prepare('SELECT id, caption, caption_en FROM images WHERE post_id = ? ORDER BY id').bind(post.id).all();
   const usedIds = new Set();
   for (const m of `${post.body}\n${post.body_en || ''}`.matchAll(/\/api\/images\/(\d+)/g)) usedIds.add(Number(m[1]));
   const leftoverPhotos = photos.filter((img) => !usedIds.has(img.id));
@@ -61,7 +61,7 @@ export async function onRequestGet({ params, env, data }) {
           <h2 data-en="More photos">Thêm ảnh</h2>
           <div class="post-gallery__grid">
             ${leftoverPhotos.map((img) => `<a class="post-gallery__item" href="/api/images/${img.id}" target="_blank" rel="noopener noreferrer">
-              <img src="/api/images/${img.id}" alt="${esc(img.caption || '')}" width="400" height="300" loading="lazy"></a>`).join('')}
+              <img src="/api/images/${img.id}" alt="${esc(img.caption || '')}"${img.caption_en ? ` data-en-alt="${esc(img.caption_en)}"` : ''} width="400" height="300" loading="lazy"></a>`).join('')}
           </div>
         </section>`
     : '';

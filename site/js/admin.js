@@ -417,31 +417,36 @@
           if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(md).then(function () { say(t('Đã sao chép: ', 'Copied: ') + md, 'success'); }, function () { say(md, 'info'); });
           else say(md, 'info');
         });
-        // Sửa chú thích ngay tại thẻ ảnh: chỉ đổi chú thích, ảnh và thứ tự ảnh giữ nguyên.
+        // Sửa chú thích ngay tại thẻ ảnh: chỉ đổi chú thích (tiếng Việt và tiếng Anh), ảnh và thứ tự ảnh giữ nguyên.
         var cap = h('p', { class: 'media-card__caption', text: img.caption || t('(không có chú thích)', '(no caption)') });
         var capId = 'caption-' + img.id;
+        var capEnId = 'caption-en-' + img.id;
         var input = h('input', { id: capId, type: 'text', value: img.caption || '', maxlength: '200' });
+        var inputEn = h('input', { id: capEnId, type: 'text', value: img.caption_en || '', maxlength: '200' });
         var save = tx('button', 'Lưu', 'Save', { type: 'button', class: 'btn btn--primary btn--xs' });
         var cancel = tx('button', 'Hủy', 'Cancel', { type: 'button', class: 'btn btn--ghost btn--xs' });
         var editorBox = h('div', { hidden: true },
           h('div', { class: 'field' }, tx('label', 'Chú thích', 'Caption', { for: capId }), input),
+          h('div', { class: 'field' }, tx('label', 'Chú thích tiếng Anh', 'English caption', { for: capEnId }), inputEn),
           h('div', { class: 'media-card__actions' }, save, cancel));
         var edit = tx('button', 'Sửa chú thích', 'Edit caption', { type: 'button', class: 'btn btn--ghost btn--xs' });
         edit.addEventListener('click', function () { cap.hidden = true; editorBox.hidden = false; input.focus(); input.select(); });
-        cancel.addEventListener('click', function () { input.value = img.caption || ''; editorBox.hidden = true; cap.hidden = false; });
+        cancel.addEventListener('click', function () { input.value = img.caption || ''; inputEn.value = img.caption_en || ''; editorBox.hidden = true; cap.hidden = false; });
         save.addEventListener('click', function () {
           save.disabled = true;
-          M.api('PATCH', '/api/images/' + img.id, { caption: input.value }).then(function (r) {
+          M.api('PATCH', '/api/images/' + img.id, { caption: input.value, caption_en: inputEn.value }).then(function (r) {
             save.disabled = false;
             if (!r.ok) { say(M.msgOf(r), 'error'); return; }
             say(t('Đã lưu chú thích ảnh.', 'Photo caption saved.'), 'success');
             loadMedia();
           });
         });
-        input.addEventListener('keydown', function (e) {
+        function editKeys(e) {
           if (e.key === 'Enter') { e.preventDefault(); save.click(); }
           else if (e.key === 'Escape') { e.preventDefault(); cancel.click(); }
-        });
+        }
+        input.addEventListener('keydown', editKeys);
+        inputEn.addEventListener('keydown', editKeys);
         var del = confirmButton('Xóa', 'Delete', 'Bấm lần nữa', 'Click again', function () {
           M.api('DELETE', '/api/images/' + img.id).then(function (r) {
             if (r.ok) { say(t('Đã xóa ảnh.', 'Photo deleted.'), 'success'); loadMedia(); } else say(M.msgOf(r), 'error');

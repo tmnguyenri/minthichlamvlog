@@ -16,7 +16,7 @@ export async function onRequestGet({ params, env, data }) {
   const post = id && await env.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first();
   if (!post) return notFound();
   const { results: images } = await env.DB.prepare(
-    'SELECT id, caption, size, created_at FROM images WHERE post_id = ? ORDER BY id ASC',
+    'SELECT id, caption, caption_en, size, created_at FROM images WHERE post_id = ? ORDER BY id ASC',
   ).bind(id).all();
   return json({ post, images });
 }
