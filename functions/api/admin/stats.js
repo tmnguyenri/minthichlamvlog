@@ -48,7 +48,7 @@ export async function onRequestGet({ env, data }) {
     members: { total: members.total, approved: members.approved, pending: members.pending, blocked: members.blocked },
     online: { count: online.length, users: online },
     top_active: topActive,
-    posts: { total: posts.total, published: posts.published, draft: posts.draft, places: posts.places }
+    posts: { total: posts.total, published: posts.published, draft: posts.draft, places: posts.places },
     comments: { total: comments.total },
     images: { total: images.total, bytes: images.bytes },
     // unique_total giờ là số khách trong 30 ngày (tổng khách theo từng ngày), không phải số người khác
