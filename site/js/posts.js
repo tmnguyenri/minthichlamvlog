@@ -116,18 +116,20 @@
     }));
   }
 
-  function atlas(posts) {
+  // rows: các dòng { country, city, n } — n là số bài. Trang chủ lấy từ meta của /api/posts
+  // (tính trên toàn bộ bài đã đăng), nên thẻ Bản đồ không bị thiếu thành phố của các bài cũ.
+  function atlas(rows) {
     var groups = {};
-    posts.forEach(function (p) {
-      if (!p.country) return;
-      var key = keyOf(p.country);
-      var g = groups[key] = groups[key] || { name: p.country, posts: [], cities: [] };
-      g.posts.push(p);
-      var c = (p.city || '').trim();
+    rows.forEach(function (r) {
+      if (!r.country) return;
+      var key = keyOf(r.country);
+      var g = groups[key] = groups[key] || { name: r.country, n: 0, cities: [] };
+      g.n += r.n || 0;
+      var c = (r.city || '').trim();
       if (c && !g.cities.some(function (x) { return keyOf(x) === keyOf(c); })) g.cities.push(c);
     });
     return Object.keys(groups).map(function (k) {
-      var g = groups[k], f = flagOf(g.name), n = g.posts.length;
+      var g = groups[k], f = flagOf(g.name), n = g.n;
       var card = h('div', { class: 'country country--city', 'data-country': k },
         h('a', { class: 'country__link', href: '#nhat-ky' },
           f ? h('span', { class: 'atlas-flag' }, flagEmoji(f[0])) : null,
@@ -142,6 +144,11 @@
       });
       return card;
     });
+  }
+
+  // Khi máy chủ chưa trả kèm meta: coi mỗi bài là một dòng.
+  function rowsFromPosts(posts) {
+    return posts.map(function (p) { return { country: p.country, city: p.city, n: 1 }; });
   }
 
   // Bài mới nhất được tách riêng thành banner "nổi bật" ở đầu mục Nhật ký (khung #featured-post
@@ -341,20 +348,23 @@
     scrollToJournal();
   }
 
-  fetch('/api/posts?limit=50', { credentials: 'same-origin' })
+  // Lấy tối đa 200 bài; số bài, số điểm đến và thẻ Bản đồ lấy từ meta (tính trên toàn bộ bài đã đăng).
+  // cache: 'no-store' để trình duyệt không giữ bản cũ sau khi chủ trang đăng bài mới.
+  fetch('/api/posts?limit=200', { credentials: 'same-origin', cache: 'no-store' })
     .then(function (r) { return r.json(); })
     .then(function (d) {
       ALL = (d && d.posts) || [];
       if (!ALL.length) return;
+      var meta = d && d.meta;
 
-      var countries = distinctBy(ALL, 'country');
-      var cities = distinctBy(ALL, 'city');
+      var countries = meta ? meta.countries : distinctBy(ALL, 'country');
+      var cities = meta ? meta.cities : distinctBy(ALL, 'city');
       var places = document.querySelector('#ban-do .atlas');
-      var items = atlas(ALL);
+      var items = atlas(meta && meta.atlas ? meta.atlas : rowsFromPosts(ALL));
       if (places && items.length) replaceChildren(places, items);
 
       render();
-      updateStats(ALL.length, cities.length);
+      updateStats(meta ? meta.total : ALL.length, meta ? meta.places : cities.length);
       updateTicker(countries.concat(cities));
 
       // Báo cho dải ảnh ở đầu trang biết đã có bài thật để lấy ảnh bìa.

@@ -73,6 +73,11 @@ export async function memoize(key, ttlSeconds, load) {
   return value;
 }
 
+// Xoá đệm theo tiền tố, gọi sau khi chủ trang đăng/sửa/xoá bài để trang chủ thấy số mới ngay.
+export function clearMemo(prefix = '') {
+  for (const k of [...memoStore.keys()]) if (k.startsWith(prefix)) memoStore.delete(k);
+}
+
 export function badRequest() {
   return fail(400, 'bad_request', 'Yêu cầu không hợp lệ.', 'Invalid request.');
 }

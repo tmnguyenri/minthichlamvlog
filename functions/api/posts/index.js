@@ -1,5 +1,5 @@
 import { requireAdmin, now } from '../../_lib/auth.js';
-import { badRequest, fail, json, memoize, readJson } from '../../_lib/http.js';
+import { badRequest, clearMemo, fail, json, memoize, readJson } from '../../_lib/http.js';
 import { cleanPost } from '../../_lib/validate.js';
 import { notifyIndexNow } from '../../_lib/indexnow.js';
 import { fillEnglish } from '../../_lib/translate.js';
@@ -8,10 +8,29 @@ import { fillEnglish } from '../../_lib/translate.js';
 // truy vấn — giữ kết quả 30 giây để bot quét hay khách tải lại liên tục không đốt D1 reads.
 // Bản dành cho quản trị (all=1, có bài nháp) thì luôn đọc mới, không đệm.
 const PUBLIC_CACHE_SECONDS = 30;
+const MAX_LIMIT = 200;
+
+// Gộp các dòng (country, city, số bài) thành số liệu cho trang chủ: tổng bài, các nước, các thành phố
+// và danh sách cho thẻ Bản đồ. Tính trên toàn bộ bài đã đăng nên không phụ thuộc `limit`.
+function summarize(rows) {
+  const seenCountry = new Set(), seenCity = new Set();
+  const countries = [], cities = [], atlas = [];
+  let total = 0;
+  for (const r of rows) {
+    const n = Number(r.n) || 0;
+    total += n;
+    const country = String(r.country || '').trim();
+    const city = String(r.city || '').trim();
+    if (country || city) atlas.push({ country, city, n });
+    if (country && !seenCountry.has(country.toLowerCase())) { seenCountry.add(country.toLowerCase()); countries.push(country); }
+    if (city && !seenCity.has(city.toLowerCase())) { seenCity.add(city.toLowerCase()); cities.push(city); }
+  }
+  return { total, places: cities.length, countries, cities, atlas };
+}
 
 export async function onRequestGet({ request, env, data }) {
   const url = new URL(request.url);
-  const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '20', 10) || 20, 1), 50);
+  const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '20', 10) || 20, 1), MAX_LIMIT);
   const all = url.searchParams.get('all') === '1';
   if (all) {
     const denied = requireAdmin(data);
@@ -27,7 +46,15 @@ export async function onRequestGet({ request, env, data }) {
   if (!all) {
     const body = await memoize(`posts:${limit}`, PUBLIC_CACHE_SECONDS, async () => {
       const { results } = await env.DB.prepare(sql).bind(limit).all();
-      return { posts: results };
+      // Trang chủ trước đây đếm số bài và số điểm đến từ danh sách limit=50 nên dừng ở 50 bài và
+      // thiếu thành phố của các bài cũ. Một câu gộp nhỏ (mỗi thành phố một dòng) cho số đúng.
+      const { results: rows } = await env.DB.prepare(
+        `SELECT country, city, COUNT(*) AS n, MAX(COALESCE(trip_date, '')) AS latest
+           FROM posts WHERE status = 'published'
+          GROUP BY lower(trim(COALESCE(country, ''))), lower(trim(COALESCE(city, '')))
+          ORDER BY latest DESC`,
+      ).all();
+      return { posts: results, meta: summarize(rows) };
     });
     return json(body, 200, { 'cache-control': `public, max-age=${PUBLIC_CACHE_SECONDS}` });
   }
@@ -50,6 +77,7 @@ export async function onRequestPost({ request, env, data, waitUntil }) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(p.slug, p.title, p.title_en, p.excerpt, p.excerpt_en, p.body, p.body_en, p.country, p.city, p.trip_date, p.days, p.cover, p.video,
       p.status, data.user.id, t, t, p.status === 'published' ? t : null).run();
+    clearMemo('posts:');
     if (p.status === 'published') notifyIndexNow({ env, waitUntil }, [`/bai/${encodeURIComponent(p.slug)}`, '/']);
     return json({ ok: true, id: res.meta.last_row_id, slug: p.slug }, 201);
   } catch {
