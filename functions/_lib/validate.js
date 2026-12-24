@@ -40,6 +40,14 @@ export const URL_OK = /^(?:https:\/\/[^\s"'<>]+|\/(?!\/)[^\s"'<>]*)$/;
 
 export const text = (v, max) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max);
 
+// Chú thích ảnh: chuẩn hóa Unicode, bỏ ký tự điều khiển và dấu < >, cắt còn tối đa 200 ký tự.
+// Dùng chung cho lúc tải ảnh lên (api/images/index.js) và lúc sửa chú thích (api/images/[id].js).
+const CAPTION_MAX = 200;
+export function cleanCaption(raw) {
+  // eslint-disable-next-line no-control-regex
+  return String(raw ?? '').normalize('NFC').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, CAPTION_MAX);
+}
+
 /** Trả về { value } hoặc { error: { code, vi, en } }. */
 export function cleanPost(b) {
   const bad = (code, vi, en) => ({ error: { code, vi, en } });

@@ -5,8 +5,8 @@
 // Sửa chú thích và xóa chỉ dành cho chủ trang.
 import { requireAdmin } from '../../_lib/auth.js';
 import { badRequest, fail, json, readJson } from '../../_lib/http.js';
-import { cleanCaption } from './index.js';
 import { IMAGE_SETTING_KEYS } from '../../_lib/settings.js';
+import { cleanCaption } from '../../_lib/validate.js';
 
 const notFound = () => fail(404, 'not_found', 'Không tìm thấy ảnh.', 'Image not found.');
 const idOf = (params) => (/^\d{1,12}$/.test(params.id) ? Number(params.id) : null);

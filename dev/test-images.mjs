@@ -120,7 +120,7 @@ ok(r.json && r.json.images.every((i) => !('data' in i)), 'danh sách không kèm
 const row = db.raw.prepare('SELECT caption FROM images WHERE id = ?').get(jpegId);
 ok(row && !row.caption.includes('<') && row.caption.startsWith('Bình minh'), 'chú thích đã được làm sạch', row && row.caption);
 
-console.log('3c. Sửa chú thích');
+console.log('3b. Sửa chú thích');
 const jsonBody = (caption) => JSON.stringify({ caption });
 r = await call('PATCH', `/api/images/${jpegId}`, { body: jsonBody('Chú thích mới'), type: 'application/json' });
 ok(r.status === 401, 'sửa chú thích khi chưa đăng nhập bị từ chối', r.status);
@@ -153,7 +153,7 @@ ok(r.status === 404, 'sửa chú thích ảnh không tồn tại trả về 404'
 r = await call('PATCH', '/api/images/abc', { cookie: adminCookie, body: jsonBody('abc'), type: 'application/json' });
 ok(r.status === 404, 'mã ảnh sai định dạng trả về 404', r.status);
 
-console.log('3b. Chuyển đổi dạng dữ liệu BLOB');
+console.log('3c. Chuyển đổi dạng dữ liệu BLOB');
 const { toBytes } = await import('../functions/api/images/[id].js');
 ok(toBytes(new Uint8Array([1, 2]).buffer) instanceof Uint8Array, 'ArrayBuffer đổi được về Uint8Array');
 ok(toBytes(new Uint8Array([1, 2])).length === 2, 'Uint8Array giữ nguyên');
