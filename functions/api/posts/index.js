@@ -28,9 +28,12 @@ function summarize(rows) {
   return { total, places: cities.length, countries, cities, atlas };
 }
 
+const cleanFilter = (v) => String(v || '').trim().slice(0, 80);
+
 export async function onRequestGet({ request, env, data }) {
   const url = new URL(request.url);
   const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '20', 10) || 20, 1), MAX_LIMIT);
+  const offset = Math.min(Math.max(parseInt(url.searchParams.get('offset') || '0', 10) || 0, 0), 1000000);
   const all = url.searchParams.get('all') === '1';
   if (all) {
     const denied = requireAdmin(data);
@@ -40,26 +43,36 @@ export async function onRequestGet({ request, env, data }) {
   const cols = `id, slug, title, title_en, excerpt, excerpt_en, country, city, trip_date, days, cover, video, status, published_at, updated_at,
     (SELECT i.id FROM images i WHERE i.post_id = posts.id ORDER BY RANDOM() LIMIT 1) AS image_id,
     (SELECT json_group_array(x.id) FROM (SELECT id FROM images WHERE post_id = posts.id ORDER BY id LIMIT 10) x) AS image_ids`;
-  const sql = all
-    ? `SELECT ${cols} FROM posts ORDER BY updated_at DESC LIMIT ?`
-    : `SELECT ${cols} FROM posts WHERE status = 'published' ORDER BY COALESCE(trip_date, '') DESC, published_at DESC LIMIT ?`;
-  if (!all) {
-    const body = await memoize(`posts:${limit}`, PUBLIC_CACHE_SECONDS, async () => {
-      const { results } = await env.DB.prepare(sql).bind(limit).all();
-      // Trang chủ trước đây đếm số bài và số điểm đến từ danh sách limit=50 nên dừng ở 50 bài và
-      // thiếu thành phố của các bài cũ. Một câu gộp nhỏ (mỗi thành phố một dòng) cho số đúng.
-      const { results: rows } = await env.DB.prepare(
-        `SELECT country, city, COUNT(*) AS n, MAX(COALESCE(trip_date, '')) AS latest
-           FROM posts WHERE status = 'published'
-          GROUP BY lower(trim(COALESCE(country, ''))), lower(trim(COALESCE(city, '')))
-          ORDER BY latest DESC`,
-      ).all();
-      return { posts: results, meta: summarize(rows) };
-    });
-    return json(body, 200, { 'cache-control': `public, max-age=${PUBLIC_CACHE_SECONDS}` });
+  if (all) {
+    const { results } = await env.DB.prepare(`SELECT ${cols} FROM posts ORDER BY updated_at DESC LIMIT ?`).bind(limit).all();
+    return json({ posts: results });
   }
-  const { results } = await env.DB.prepare(sql).bind(limit).all();
-  return json({ posts: results });
+  // Lọc theo nước/thành phố ngay ở máy chủ để phân trang đúng: mỗi trang chỉ tải bài khớp bộ lọc.
+  const country = cleanFilter(url.searchParams.get('country'));
+  const city = cleanFilter(url.searchParams.get('city'));
+  const where = ["status = 'published'"];
+  const bind = [];
+  if (country) { where.push("lower(trim(COALESCE(country, ''))) = ?"); bind.push(country.toLowerCase()); }
+  if (city) { where.push("lower(trim(COALESCE(city, ''))) = ?"); bind.push(city.toLowerCase()); }
+  const whereSql = where.join(' AND ');
+  // Thứ tự có thêm id DESC để hai trang liền nhau không trùng bài khi trùng ngày.
+  const key = `posts:${limit}:${offset}:${country.toLowerCase()}:${city.toLowerCase()}`;
+  const body = await memoize(key, PUBLIC_CACHE_SECONDS, async () => {
+    const { results } = await env.DB.prepare(
+      `SELECT ${cols} FROM posts WHERE ${whereSql}
+        ORDER BY COALESCE(trip_date, '') DESC, published_at DESC, id DESC LIMIT ? OFFSET ?`,
+    ).bind(...bind, limit, offset).all();
+    const countRow = await env.DB.prepare(`SELECT COUNT(*) AS n FROM posts WHERE ${whereSql}`).bind(...bind).first();
+    // Số liệu toàn site (không theo bộ lọc) cho dòng "Bài viết · Điểm đến", thẻ Bản đồ và dải chữ.
+    const { results: rows } = await env.DB.prepare(
+      `SELECT country, city, COUNT(*) AS n, MAX(COALESCE(trip_date, '')) AS latest
+         FROM posts WHERE status = 'published'
+        GROUP BY lower(trim(COALESCE(country, ''))), lower(trim(COALESCE(city, '')))
+        ORDER BY latest DESC`,
+    ).all();
+    return { posts: results, total: Number(countRow && countRow.n) || 0, offset, limit, meta: summarize(rows) };
+  });
+  return json(body, 200, { 'cache-control': `public, max-age=${PUBLIC_CACHE_SECONDS}` });
 }
 
 export async function onRequestPost({ request, env, data, waitUntil }) {

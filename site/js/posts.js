@@ -146,11 +146,6 @@
     });
   }
 
-  // Khi máy chủ chưa trả kèm meta: coi mỗi bài là một dòng.
-  function rowsFromPosts(posts) {
-    return posts.map(function (p) { return { country: p.country, city: p.city, n: 1 }; });
-  }
-
   // Bài mới nhất được tách riêng thành banner "nổi bật" ở đầu mục Nhật ký (khung #featured-post
   // trong index.html); các bài còn lại xếp vào dòng thời gian như trước.
   function featured(p) {
@@ -169,18 +164,6 @@
   function replaceChildren(el, nodes) {
     while (el.firstChild) el.removeChild(el.firstChild);
     nodes.forEach(function (n) { if (n) el.appendChild(n); });
-  }
-
-  // Tên không lặp lại, giữ nguyên chữ hoa/thường của lần gặp đầu tiên (so khớp không phân biệt hoa thường).
-  function distinctBy(posts, key) {
-    var seen = {}, out = [];
-    posts.forEach(function (p) {
-      var v = (p[key] || '').trim();
-      if (!v || seen[v.toLowerCase()]) return;
-      seen[v.toLowerCase()] = true;
-      out.push(v);
-    });
-    return out;
   }
 
   // "5 Bài viết · 4 Điểm đến" ở đầu trang: số bài và số thành phố/địa danh khác nhau đã đi qua
@@ -203,30 +186,33 @@
     replaceChildren(track, labels.concat(labels).map(function (t) { return h('span', { text: t }); }));
   }
 
-  // --- Lọc Nhật ký theo quốc gia -------------------------------------------------
-  // Bấm một thẻ trong mục Bản đồ thì danh sách bên dưới chỉ còn bài của nước đó; thanh
-  // "Đang xem …" ở đầu mục Nhật ký hiện số bài và có nút Xem tất cả để bỏ lọc.
-  var ALL = [];
+  // --- Lọc Nhật ký theo quốc gia và phân trang ------------------------------------
+  // Bấm một thẻ trong mục Bản đồ thì Nhật ký chỉ còn bài của nước (hoặc thành phố) đó; thanh
+  // "Đang xem …" ở đầu mục Nhật ký hiện tổng số bài khớp và có nút Xem tất cả để bỏ lọc.
+  // Máy chủ tự lọc và trả từng trang (limit/offset) kèm tổng số bài, nên "Xem thêm" cuộn tới
+  // được mọi bài kể cả khi site có hơn 200 bài.
+  var ALL = [];           // bài đã tải cho bộ lọc hiện tại, đúng thứ tự máy chủ trả về
+  var TOTAL = 0;          // tổng số bài khớp bộ lọc hiện tại (máy chủ đếm)
+  var META = null;        // số liệu toàn site: tổng bài, các nước, các thành phố, bản đồ
   var filterKey = null;   // nước đang xem (null = tất cả)
   var cityKey = null;     // thành phố đang xem, luôn nằm trong nước đó
+  var loading = false;    // đang tải một trang
+  var seq = 0;            // tăng mỗi lần đổi bộ lọc; kết quả cũ về muộn sẽ bị bỏ
+  var PAGE = 12;          // mỗi lần "Xem thêm" tải thêm 12 bài (trang đầu có thêm bài nổi bật)
 
   function keyOf(value) { return String(value || '').trim().toLowerCase(); }
 
-  function visiblePosts() {
-    return ALL.filter(function (p) {
-      if (filterKey && keyOf(p.country) !== filterKey) return false;
-      if (cityKey && keyOf(p.city) !== cityKey) return false;
-      return true;
-    });
-  }
-
   function countryName(key) {
-    for (var i = 0; i < ALL.length; i += 1) if (keyOf(ALL[i].country) === key) return ALL[i].country;
+    var list = (META && META.countries) || [];
+    for (var i = 0; i < list.length; i += 1) if (keyOf(list[i]) === key) return list[i];
+    for (var j = 0; j < ALL.length; j += 1) if (keyOf(ALL[j].country) === key) return ALL[j].country;
     return key;
   }
 
   function cityName(key) {
-    for (var i = 0; i < ALL.length; i += 1) if (keyOf(ALL[i].city) === key) return (ALL[i].city || '').trim();
+    var list = (META && META.cities) || [];
+    for (var i = 0; i < list.length; i += 1) if (keyOf(list[i]) === key) return list[i];
+    for (var j = 0; j < ALL.length; j += 1) if (keyOf(ALL[j].city) === key) return (ALL[j].city || '').trim();
     return key;
   }
 
@@ -244,7 +230,7 @@
   function paintBar() {
     var el = filterBar();
     if (!filterKey) { el.hidden = true; replaceChildren(el, []); return; }
-    var name = countryName(filterKey), f = flagOf(name), n = visiblePosts().length;
+    var name = countryName(filterKey), f = flagOf(name), n = TOTAL;
     var reset = en(h('button', { class: 'country-filter__reset', type: 'button', text: 'Xem tất cả' }), 'Show all');
     reset.addEventListener('click', function () { selectCountry(null); });
     el.hidden = false;
@@ -265,28 +251,14 @@
         'Only one post from this country so far — it is the featured story above.');
   }
 
-  // Nhật ký mở từng đợt 12 thẻ; còn bài chưa hiện thì cuối danh sách có nút "Xem thêm" mở đợt kế tiếp.
-  var PAGE = 12;
-  var shown = PAGE;
-
   function moreButton() {
     var el = en(h('button', { class: 'cards__more', type: 'button', text: 'Xem thêm' }), 'Show more');
-    el.addEventListener('click', function () { loadMore(); });
+    el.addEventListener('click', function () { load(false); });
     return el;
   }
 
-  // Mở thêm một đợt rồi đưa tiêu điểm bàn phím xuống thẻ đầu tiên vừa hiện, không cuộn trang.
-  function loadMore() {
-    var first = shown;
-    shown += PAGE;
-    render();
-    var cards = document.querySelector('#nhat-ky .cards');
-    var links = cards ? cards.querySelectorAll('.tl-item .stretch') : [];
-    if (links[first] && links[first].focus) links[first].focus({ preventScroll: true });
-  }
-
   function render() {
-    var posts = visiblePosts();
+    var posts = ALL;
 
     var slot = document.getElementById('featured-post');
     if (slot) replaceChildren(slot, posts.length ? [featured(posts[0])] : []);
@@ -296,10 +268,9 @@
       cards.classList.add('is-timeline');
       // Bài đầu đã nằm ở khung nổi bật, nên dòng thời gian bắt đầu từ bài thứ hai.
       var rest = posts.slice(1);
-      var open = rest.slice(0, shown);
-      if (open.length) {
-        var nodes = timeline(open);
-        if (rest.length > open.length) nodes.push(moreButton());
+      if (rest.length) {
+        var nodes = timeline(rest);
+        if (posts.length < TOTAL) nodes.push(moreButton());
         replaceChildren(cards, nodes);
       } else {
         replaceChildren(cards, filterKey ? [singleNote()] : []);
@@ -334,8 +305,11 @@
   function selectCountry(key) {
     filterKey = key;
     cityKey = null;
-    shown = PAGE;   // đổi bộ lọc thì mở lại từ đợt đầu
+    ALL = [];
+    TOTAL = 0;
+    loading = false;
     render();
+    load(true);
     if (key) scrollToJournal();
   }
 
@@ -343,32 +317,67 @@
   function selectCity(country, city) {
     filterKey = country;
     cityKey = keyOf(city);
-    shown = PAGE;
+    ALL = [];
+    TOTAL = 0;
+    loading = false;
     render();
+    load(true);
     scrollToJournal();
   }
 
-  // Lấy tối đa 200 bài; số bài, số điểm đến và thẻ Bản đồ lấy từ meta (tính trên toàn bộ bài đã đăng).
-  // cache: 'no-store' để trình duyệt không giữ bản cũ sau khi chủ trang đăng bài mới.
-  fetch('/api/posts?limit=200', { credentials: 'same-origin', cache: 'no-store' })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      ALL = (d && d.posts) || [];
-      if (!ALL.length) return;
-      var meta = d && d.meta;
+  function apiUrl(offset, limit) {
+    var q = '/api/posts?limit=' + limit + '&offset=' + offset;
+    if (filterKey) q += '&country=' + encodeURIComponent(countryName(filterKey));
+    if (cityKey) q += '&city=' + encodeURIComponent(cityName(cityKey));
+    return q;
+  }
 
-      var countries = meta ? meta.countries : distinctBy(ALL, 'country');
-      var cities = meta ? meta.cities : distinctBy(ALL, 'city');
-      var places = document.querySelector('#ban-do .atlas');
-      var items = atlas(meta && meta.atlas ? meta.atlas : rowsFromPosts(ALL));
-      if (places && items.length) replaceChildren(places, items);
+  // Vẽ lại thẻ Bản đồ, dòng số liệu và dải chữ từ số liệu toàn site do máy chủ trả kèm.
+  function paintMeta() {
+    if (!META) return;
+    var places = document.querySelector('#ban-do .atlas');
+    var items = atlas(META.atlas || []);
+    if (places && items.length) replaceChildren(places, items);
+    updateStats(META.total, META.places);
+    updateTicker((META.countries || []).concat(META.cities || []));
+  }
 
-      render();
-      updateStats(meta ? meta.total : ALL.length, meta ? meta.places : cities.length);
-      updateTicker(countries.concat(cities));
+  // Tải một trang bài. reset = true: bắt đầu lại từ đầu cho bộ lọc hiện tại
+  // (trang đầu lấy bài nổi bật + 12 thẻ). cache: 'no-store' để không thấy bản cũ sau khi đăng bài.
+  function load(reset) {
+    if (loading) return;
+    loading = true;
+    var token = reset ? (seq += 1) : seq;
+    var before = ALL.length;
+    var offset = reset ? 0 : before;
+    var limit = reset ? PAGE + 1 : PAGE;
+    fetch(apiUrl(offset, limit), { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (token !== seq) return;   // đã đổi bộ lọc trong lúc chờ: bỏ kết quả cũ
+        var posts = (d && d.posts) || [];
+        TOTAL = typeof d.total === 'number' ? d.total : (reset ? posts.length : ALL.length + posts.length);
+        if (d && d.meta) META = d.meta;
+        ALL = reset ? posts : ALL.concat(posts);
+        loading = false;
+        if (reset) {
+          if (!TOTAL && !filterKey) return;   // chưa có bài nào: giữ nguyên bài mẫu tĩnh
+          paintMeta();
+          render();
+          if (TOTAL) {
+            // Báo cho dải ảnh ở đầu trang biết đã có bài thật để lấy ảnh bìa.
+            document.dispatchEvent(new CustomEvent('mtlv:posts', { detail: { posts: ALL } }));
+          }
+          return;
+        }
+        render();
+        // Đưa tiêu điểm bàn phím xuống thẻ đầu tiên vừa hiện, không cuộn trang.
+        var links = document.querySelectorAll('#nhat-ky .cards .tl-item .stretch');
+        var first = before - 1;   // trừ bài nổi bật
+        if (links[first] && links[first].focus) links[first].focus({ preventScroll: true });
+      })
+      .catch(function () { if (token === seq) loading = false; /* giữ nguyên bài mẫu */ });
+  }
 
-      // Báo cho dải ảnh ở đầu trang biết đã có bài thật để lấy ảnh bìa.
-      document.dispatchEvent(new CustomEvent('mtlv:posts', { detail: { posts: ALL } }));
-    })
-    .catch(function () { /* giữ nguyên bài mẫu */ });
+  load(true);
 })();
