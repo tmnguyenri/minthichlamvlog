@@ -22,10 +22,13 @@ export async function onRequestGet({ env, data }) {
     ).first(),
     onlineMembers(env),
     topActiveMembers(env, 5),
+    // places: số thành phố/điểm đến khác nhau của các bài đã đăng — cùng cách đếm với trang chủ
+    // (xem summarize() trong api/posts/index.js) để hai nơi ra cùng một con số.
     env.DB.prepare(
       `SELECT COUNT(*) AS total,
               COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS published,
-              COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS draft
+              COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS draft,
+              COUNT(DISTINCT CASE WHEN status = 'published' AND trim(COALESCE(city, '')) <> '' THEN lower(trim(city)) END) AS places
          FROM posts`,
     ).first(),
     env.DB.prepare('SELECT COUNT(*) AS total FROM comments').first(),
@@ -45,7 +48,7 @@ export async function onRequestGet({ env, data }) {
     members: { total: members.total, approved: members.approved, pending: members.pending, blocked: members.blocked },
     online: { count: online.length, users: online },
     top_active: topActive,
-    posts: { total: posts.total, published: posts.published, draft: posts.draft },
+    posts: { total: posts.total, published: posts.published, draft: posts.draft, places: posts.places }
     comments: { total: comments.total },
     images: { total: images.total, bytes: images.bytes },
     // unique_total giờ là số khách trong 30 ngày (tổng khách theo từng ngày), không phải số người khác

@@ -455,6 +455,7 @@
       tile(s.members.total, 'Thành viên', 'Members'),
       tile(s.online.count, 'Đang online', 'Online now'),
       tile(s.posts.total, 'Bài viết', 'Posts'),
+      tile(s.posts.places, 'Điểm đến', 'Cities'),
       tile(s.comments.total, 'Bình luận', 'Comments'),
       tile(s.images.total, 'Hình ảnh', 'Photos'),
     ].forEach(function (li) { grid.appendChild(li); });
